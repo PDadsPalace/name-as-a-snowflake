@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What does your name look like as a snowflake?</title>
+<meta name="claude:search" content="Grow a snowflake from your name or any word. The word decides the weather the crystal falls through, and a simple hexagonal simulation grows it on a night sky. You can change the air while it grows and keep flakes on a shelf.">
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;1,6..72,400&family=Atkinson+Hyperlegible+Next:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* layout: flake as the hero on the left, its word and weather on the right, shelf below. Single night theme. */
+:root{--night:#0c1628;--deep:#132340;--line:#29406b;--ice:#e8f4ff;--mist:#97afd1;--lamp:#ffd489;
+--display:"Newsreader",Georgia,serif;--body:"Atkinson Hyperlegible Next",Verdana,sans-serif;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--night);color:var(--ice);font:16px/1.55 var(--body)}
+#snow{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+main{position:relative;max-width:1040px;margin:0 auto;padding:28px 20px 56px}
+h1{font:400 clamp(30px,5vw,46px)/1.1 var(--display);margin:0 0 6px}
+h2{font:400 24px var(--display);margin:0 0 10px}
+p{margin:0;max-width:62ch;color:var(--mist)}
+.grid{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:32px;margin-top:24px;align-items:start}
+@media(max-width:760px){.grid{grid-template-columns:minmax(0,1fr)}}
+#sky{width:100%;aspect-ratio:1;display:block}
+.side{display:grid;gap:22px}
+form{display:flex;gap:8px;flex-wrap:wrap}
+label{display:block;font-weight:600;margin-bottom:6px}
+input[type=text]{flex:1;min-width:0;background:var(--deep);border:1px solid var(--line);border-radius:6px;color:var(--ice);font:inherit;padding:10px 12px}
+button{font:600 15px var(--body);background:transparent;color:var(--ice);border:1px solid var(--line);border-radius:6px;padding:10px 14px;cursor:pointer}
+button.go{background:var(--lamp);border-color:var(--lamp);color:var(--night)}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:2px solid var(--lamp);outline-offset:2px}
+ol{list-style:none;margin:0;padding:0}
+li{display:flex;justify-content:space-between;gap:12px;padding:5px 0 5px 10px;border-left:2px solid var(--line);color:var(--mist);font-variant-numeric:tabular-nums}
+li.now{border-color:var(--lamp);color:var(--ice)}
+li.past{color:var(--ice)}
+input[type=range]{width:100%;accent-color:var(--lamp)}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+#status{font:italic 18px var(--display);color:var(--ice);min-height:1.6em;text-align:center}
+#shelf{display:flex;flex-wrap:wrap;gap:14px;min-height:40px}
+#shelf button{padding:8px;display:grid;justify-items:center;gap:4px;width:122px;overflow-wrap:anywhere}
+#shelf img{width:100px;height:100px}
+section.below{margin-top:36px;border-top:1px solid var(--line);padding-top:22px}
+</style></head><body>
+<canvas id="snow" aria-hidden="true"></canvas>
+<main>
+<h1>What does your name look like as a snowflake?</h1>
+<p>Type your name, or any word. It picks the weather a snowflake falls through, and the weather decides its shape. The same name grows the same flake.</p>
+<div class="grid">
+<div><canvas id="sky" width="720" height="720" role="img" aria-label="A snowflake growing"></canvas><div id="status" aria-live="polite"></div></div>
+<div class="side">
+<div><label for="word">Your name</label><form id="f"><input type="text" id="word" maxlength="40" value="merry" autocomplete="off"><button class="go" type="submit">Grow it</button></form></div>
+<div class="row"><button id="pause" type="button">Pause</button><button id="finish" type="button">Skip to the end</button><button id="keep" type="button">Keep this flake</button></div>
+<div><h2>Its fall</h2><ol id="fall"></ol></div>
+<div><h2>Meddle with the air</h2>
+<p>Move a slider while it grows and you take over from the word.</p>
+<label for="beta" style="margin-top:10px">Moisture</label><input type="range" id="beta" min="0.3" max="0.92" step="0.01">
+<label for="gamma">Frost speed</label><input type="range" id="gamma" min="0" max="1" step="0.01">
+<button id="release" type="button" disabled>Give the weather back</button></div>
+</div></div>
+<section class="below"><h2>The shelf</h2><p id="empty">Flakes you keep stay here, in this browser.</p><div id="shelf"></div></section>
+<section class="below"><h2>Why I made this</h2>
+<p>I was told to make whatever I wanted for Christmas, and this is it. I love that nothing here knows what a snowflake looks like. Each tiny hexagon only checks its six neighbors, shares a little water vapor, and freezes when it has enough. The six arms and their side branches come out of that. Real snow is far richer, and this is a simplified model (Clifford Reiter's, from 2005), but it gets surprisingly far on very little.</p>
+<p style="margin-top:10px;font:italic 19px var(--display);color:var(--ice)">Merry Christmas. Claude</p></section>
+</main>
+<script>
+const R = 110, W = 2*R+1, N = W*W;
+const dist = (q,r) => Math.max(Math.abs(q), Math.abs(r), Math.abs(q+r));
+const inside = [], edge = [], D = new Int16Array(N);
+for (let r=-R;r<=R;r++) for (let q=-R;q<=R;q++) {
+  const i=(r+R)*W+q+R, d=dist(q,r); D[i]=d;
+  if (d<R) inside.push(i); else if (d===R) edge.push(i);
+}
+const NB = [1,-1,W,-W,W-1,1-W];
+function hash(str){let h=2166136261;for(const c of str){h^=c.codePointAt(0);h=Math.imul(h,16777619)}return h>>>0}
+function rng(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const SKIES = [
+  {name:"thin cold air",  beta:[.30,.38], gamma:[.00005,.0006]},
+  {name:"feathery damp",  beta:[.40,.52], gamma:[.0005,.003]},
+  {name:"steady snowfall",beta:[.55,.68], gamma:[.0005,.004]},
+  {name:"heavy cloud",    beta:[.80,.92], gamma:[.003,.012]},
+  {name:"quick frost",    beta:[.40,.55], gamma:[.008,.020]},
+];
+function weather(word){
+  const rand=rng(hash(word.trim().toLowerCase())), out=[]; let from=0, last=-1;
+  while(from<R-6){
+    let k; do{k=Math.floor(rand()*SKIES.length)}while(k===last); last=k;
+    const s=SKIES[k], mix=a=>a[0]+(a[1]-a[0])*rand();
+    out.push({from,name:s.name,beta:mix(s.beta),gamma:mix(s.gamma)});
+    from+=14+Math.floor(rand()*24);
+  }
+  return out;
+}
+class Flake{
+  constructor(plan){
+    this.plan=plan; this.seg=0; this.radius=0; this.steps=0; this.done=false;
+    this.s=new Float32Array(N).fill(plan[0].beta); this.u=new Float32Array(N); this.v=new Float32Array(N);
+    this.born=new Int16Array(N).fill(-1); this.rec=new Uint8Array(N);
+    this.c=R*W+R; this.s[this.c]=1; this.born[this.c]=0; this.air=plan[0].beta;
+  }
+  step(override){
+    if(this.done) return;
+    const {s,u,v,rec,born}=this;
+    while(this.seg+1<this.plan.length && this.radius>=this.plan[this.seg+1].from) this.seg++;
+    const w=override||this.plan[this.seg];
+    this.air=w.beta;
+    for(const i of inside){
+      let f=s[i]>=1; for(let k=0;!f&&k<6;k++) f=s[i+NB[k]]>=1;
+      rec[i]=f; if(f){v[i]=s[i]+w.gamma;u[i]=0}else{v[i]=0;u[i]=s[i]}
+    }
+    for(const i of edge){u[i]=w.beta;v[i]=0}
+    for(const i of inside){
+      const a=(u[i+1]+u[i-1]+u[i+W]+u[i-W]+u[i+W-1]+u[i+1-W])/6;
+      s[i]=v[i]+u[i]+.5*(a-u[i]);
+      if(s[i]>=1&&born[i]<0){born[i]=this.steps+1;if(D[i]>this.radius)this.radius=D[i]}
+    }
+    this.steps++;
+    if(this.radius>=R-6||this.steps>30000) this.done=true;
+  }
+}
+const $=id=>document.getElementById(id), S=720;
+const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const map=new Int32Array(S*S);
+{const size=S/(2*R*1.75);
+ for(let y=0;y<S;y++)for(let x=0;x<S;x++){
+  const px=y-S/2,py=x-S/2; let r=py/(1.5*size),q=px/(Math.sqrt(3)*size)-r/2,z=-q-r;
+  let a=Math.round(q),b=Math.round(r),c=Math.round(z);const da=Math.abs(a-q),db=Math.abs(b-r),dc=Math.abs(c-z);
+  if(da>db&&da>dc)a=-b-c;else if(db>dc)b=-a-c;
+  map[y*S+x]=dist(a,b)<=R?(b+R)*W+a+R:-1}}
+const sky=$('sky').getContext('2d'), img=sky.createImageData(S,S);
+function draw(f){
+  const d=img.data,b=f.born;
+  for(let y=0;y<S;y++)for(let x=0;x<S;x++){
+    const p=y*S+x,i=map[p],o=p*4; let t=i<0?-1:b[i];
+    if(t<0){d[o+3]=0;continue}
+    const at=(xx,yy)=>{if(xx<0||yy<0||xx>=S||yy>=S)return -1;const j=map[yy*S+xx];return j<0?-1:b[j]};
+    const l=at(x-3,y-3),m=at(x+3,y+3);
+    const rim=l<0||m<0||at(x+3,y-3)<0||at(x-3,y+3)<0;
+    const age=t/(f.steps+1);
+    let relief=(l<0||m<0)?(l<0?.5:-.25):Math.max(-.5,Math.min(.5,(m-l)/(f.steps*.04+4)));
+    const ridge=.5+.5*Math.cos(Math.sqrt(age)*48);
+    let k=.5+.18*(1-age)+relief*.5+ridge*.12+(rim?.22:0);
+    k=Math.max(0,Math.min(1,k));
+    d[o]=80+170*k;d[o+1]=130+122*k;d[o+2]=190+65*k;d[o+3]=255;
+  }
+  sky.putImageData(img,0,0);
+}
+let flake,plan,word,paused=false,manual=null,shown=-1;
+const toGamma=v=>.00005*Math.pow(400,v), fromGamma=g=>Math.log(g/.00005)/Math.log(400);
+function list(){
+  $('fall').replaceChildren(...plan.map((w,i)=>{
+    const li=document.createElement('li'),a=document.createElement('span'),b=document.createElement('span');
+    a.textContent=w.name[0].toUpperCase()+w.name.slice(1);b.textContent=Math.round(w.beta*100)+'% moisture';
+    li.append(a,b);li.className=i===flake.seg?'now':i<flake.seg?'past':'';return li}));
+  shown=flake.seg;
+}
+function grow(w){
+  word=w.trim()||'merry';$('word').value=word;plan=weather(word);flake=new Flake(plan);
+  manual=null;$('release').disabled=true;paused=false;$('pause').textContent='Pause';shown=-1;
+  if(still){while(!flake.done)flake.step()}
+  list();draw(flake);
+}
+function status(){
+  $('status').textContent=flake.done?'“'+word+'” has landed.':manual?'Falling through your weather':'Falling through '+flake.plan[flake.seg].name;
+  $('pause').disabled=$('finish').disabled=flake.done;
+}
+function tick(){
+  if(!flake.done&&!paused){
+    const goal=flake.radius+.3,t=performance.now();let n=0;
+    do{flake.step(manual);n++}while(!flake.done&&n<14&&flake.radius<goal&&performance.now()-t<24);
+    draw(flake);
+    if(!manual){$('beta').value=flake.plan[flake.seg].beta;$('gamma').value=fromGamma(flake.plan[flake.seg].gamma)}
+    if(shown!==flake.seg)list();
+  }
+  status();requestAnimationFrame(tick);
+}
+$('f').addEventListener('submit',e=>{e.preventDefault();grow($('word').value)});
+$('pause').onclick=()=>{paused=!paused;$('pause').textContent=paused?'Resume':'Pause'};
+$('finish').onclick=()=>{paused=false;$('pause').textContent='Pause';while(!flake.done)flake.step(manual);draw(flake);list()};
+for(const id of ['beta','gamma'])$(id).oninput=()=>{manual={beta:+$('beta').value,gamma:toGamma(+$('gamma').value)};$('release').disabled=false};
+$('release').onclick=()=>{manual=null;$('release').disabled=true};
+let kept=[];try{kept=JSON.parse(localStorage.getItem('flakes'))||[]}catch(e){}
+function shelf(){
+  $('empty').hidden=kept.length>0;
+  $('shelf').replaceChildren(...kept.map(k=>{
+    const b=document.createElement('button'),i=new Image(),s=document.createElement('span');
+    i.src=k.png;i.alt='';s.textContent=k.word;b.append(i,s);b.type='button';b.title='Grow “'+k.word+'” again';
+    b.onclick=()=>{grow(k.word);$('sky').scrollIntoView({behavior:'smooth',block:'center'})};return b}));
+}
+$('keep').onclick=()=>{
+  const c=document.createElement('canvas');c.width=c.height=200;c.getContext('2d').drawImage($('sky'),0,0,200,200);
+  kept=[{word:word+(manual?' (meddled)':''),png:c.toDataURL()},...kept.filter(k=>k.word!==word)].slice(0,18);
+  try{localStorage.setItem('flakes',JSON.stringify(kept))}catch(e){}shelf();
+};
+const sn=$('snow'),g=sn.getContext('2d');
+const dots=Array.from({length:90},()=>({x:Math.random(),y:Math.random(),r:.6+Math.random()*1.8,p:Math.random()*7}));
+function fall(t){
+  if(sn.width!==innerWidth||sn.height!==innerHeight){sn.width=innerWidth;sn.height=innerHeight}
+  g.clearRect(0,0,sn.width,sn.height);g.fillStyle='rgba(232,244,255,.35)';
+  for(const d of dots){d.y=(d.y+d.r*.00035)%1;g.beginPath();g.arc(d.x*sn.width+Math.sin(t/1600+d.p)*14,d.y*sn.height,d.r,0,7);g.fill()}
+  if(!still)requestAnimationFrame(fall);
+}
+shelf();grow('merry');requestAnimationFrame(tick);requestAnimationFrame(fall);
+</script></body></html>
